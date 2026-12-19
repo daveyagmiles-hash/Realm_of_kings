@@ -264,7 +264,7 @@ function check(){
 }
 function start(i){
   if(inGame||!Number.isInteger(i)||i<0||i>=MAPS.length)return;
-  startSent=true;mapIdx=i;inGame=true;chosenMap=null;spinAt=0;if(spinTimer)clearTimeout(spinTimer);$('tieOverlay').style.display='none';picked=false;me.wi=-1;me.inv=[];drops.length=0;opened.length=0;me.dead=false;me.blk=false;me.tk=(me.tk|0)+(me.kills|0);me.kills=0;me.lastBy=null;me.kb=null;for(const k in seenK)delete seenK[k];over=false;seen2=false;hideEnd();mkZone();if(botCfg)mkBots();me.hp=100;me.mv=100;me.lock=false;me.x=-99;me.y=-99;
+  startSent=true;mapIdx=i;inGame=true;nextSurvivorPing=0;survivorPingUntil=0;survivorPingIds=[];Object.keys(survivorPingMarks).forEach(id=>{if(scn)scn.remove(survivorPingMarks[id]);delete survivorPingMarks[id]});chosenMap=null;spinAt=0;if(spinTimer)clearTimeout(spinTimer);$('tieOverlay').style.display='none';picked=false;me.wi=-1;me.inv=[];drops.length=0;opened.length=0;me.dead=false;me.blk=false;me.tk=(me.tk|0)+(me.kills|0);me.kills=0;me.lastBy=null;me.kb=null;for(const k in seenK)delete seenK[k];over=false;seen2=false;hideEnd();mkZone();if(botCfg)mkBots();me.hp=100;me.mv=100;me.lock=false;me.x=-99;me.y=-99;
   $('browser').style.display='none';$('lobby').style.display='none';$('game').style.display='block';$('bars').style.display='block';
   $('hud').textContent=MAPS[i].n;push();requestAnimationFrame(()=>{resize();if(R3)R3.render(scn,cam)});
 }
@@ -303,7 +303,7 @@ function loop(t){
     if(m.haz.some(h=>hit(me.x,me.y,8,h))||zIn(me.x,me.y))me.hp=Math.max(0,me.hp-20*dt);
     else if(!me.dead&&me.hp>0)me.hp=Math.min(100,me.hp+2*dt);
     if(me.hp<=0&&!me.dead)die();
-    if(picked){zTick(t);syncShared();me.cd=Math.max(0,me.cd-dt);if(botCfg)updBots(dt);if(!over){const al=aliveList();if(al.length>1)seen2=true;if(seen2&&al.length<=1){over=true;const w=al[0];endGame(!!(w&&w.me),w?w.n:'Nobody')}}}
+    if(picked){zTick(t);syncShared();me.cd=Math.max(0,me.cd-dt);if(botCfg)updBots(dt);if(!over){const al=aliveList();const now=performance.now();if(al.length>=1&&al.length<=5){if(!nextSurvivorPing||now>=nextSurvivorPing){survivorPingIds=bots.filter(b=>!b.dead).map(b=>b.id);survivorPingUntil=now+3000;nextSurvivorPing=now+10000;if(survivorPingIds.length)flash('⚡ Trails to all surviving bots!');}}else{nextSurvivorPing=0;survivorPingUntil=0;survivorPingIds=[];}if(al.length>1)seen2=true;if(seen2&&al.length<=1){over=true;const w=al[0];endGame(!!(w&&w.me),w?w.n:'Nobody')}}}
     $('hud').textContent=picked?`${m.n} · ${CH[me.k].e} ${CH[me.k].n} · ${cw().n} · ${me.inv.length}/3 carried${performance.now()-ft<2500?' — '+fm:''}`:'Pick a START area on the map';
     push();draw(m);
     $('mv').querySelector('i').style.width=me.mv+'%';
@@ -370,6 +370,8 @@ const CH=[
 {n:'Archer',e:'🏹',w:mk(['Shortbow','Longbow','Crossbow','Hunter Bow','Recurve Bow','Fire Bow','Frost Bow','Thunder Bow','Elven Bow','Dragon Bow'],['🏹','🏹','🎯','🏹','🏹','🔥','❄️','⚡','🌿','🐉'],8,72,.5)},
 {n:'Assassin',e:'🥷',w:mk(['Dagger','Kunai','Shuriken','Katana','Sai','Poison Blade','Shadow Dagger','Twin Blades','Moon Blade','Night Edge'],['🔪','🗡️','⭐','🗡️','📌','☠️','🌑','⚔️','🌙','🌃'],9,28,.32)},
 {n:'Orc',e:'👹',w:mk(['Rusty Cleaver','Bone Club','Spiked Club','Orc Axe','Skull Mace','War Pick','Giant Maul','Chain Mace','Blood Axe','Warlord Axe'],['🔪','🦴','🏏','🪓','💀','⛏️','🔨','⛓️','🩸','👹'],18,30,.85)}];
+// Archer balance: every bow and crossbow gets 75% more range and 15% less damage.
+CH[5].w.forEach(w=>{w.r=Math.round(w.r*1.75);w.d=Math.round(w.d*.85)});
 function cw(){return me.wi<0?FISTS:CH[me.k].w[me.wi]}
 const WI={sword:'🗡️',axe:'🪓',spear:'🔱'};
 function attack(){if(!inGame||!picked||me.cd>0||me.hp<=0||me.blk)return;const w=cw();me.cd=w.cd;me.sq=(me.sq||0)+1;me.atk=performance.now();
@@ -569,6 +571,10 @@ function draw3d(m){if(!R3)init3();resize();if(built!==mapIdx||bk!==me.k)buildMap
   const sa=(t-at)/260;if(sa>=0&&sa<1){ws.rotation.x=-1.2+sa*3;ws.position.z=5+Math.sin(sa*Math.PI)*7}else{ws.rotation.x=.5;ws.position.z=5}g.userData.sh.visible=p.me?!!me.blk:!!p.bk;
   const sig=p.n+hp+k;if(g.userData.sig!==sig){g.userData.sig=sig;lab(g,CH[k].e+' '+(p.me?p.n+' (you)':p.n),hp)}});
  Object.keys(pm).forEach(k=>{if(!live[k]){scn.remove(pm[k]);delete pm[k]}});
+ // Temporary trails connect the player to every surviving bot during each endgame ping.
+ const pingOn=performance.now()<survivorPingUntil;
+ Object.keys(survivorPingMarks).forEach(id=>{if(!pingOn||!survivorPingIds.includes(id)||!bots.some(b=>b.id===id)){const line=survivorPingMarks[id];scn.remove(line);if(line.geometry)line.geometry.dispose();if(line.material)line.material.dispose();delete survivorPingMarks[id];}});
+ if(pingOn)survivorPingIds.forEach(id=>{const b=bots.find(q=>q.id===id&&!q.dead);if(!b)return;let line=survivorPingMarks[id];if(!line){const geo=new THREE.BufferGeometry().setFromPoints([new THREE.Vector3(me.x,18,me.y),new THREE.Vector3(b.x,18,b.y)]);const mat=new THREE.LineBasicMaterial({color:0xff2020,transparent:true,opacity:.95,depthTest:false});line=new THREE.Line(geo,mat);line.frustumCulled=false;scn.add(line);survivorPingMarks[id]=line;}line.geometry.setFromPoints([new THREE.Vector3(me.x,18,me.y),new THREE.Vector3(b.x,18,b.y)]);line.material.opacity=.72+.23*Math.sin(t/90);});
  swp.visible=picked&&t-me.atk<170;if(swp.visible){swp.position.set(me.x,6,me.y);swp.rotation.y=-Math.atan2(me.fy,me.fx);swp.scale.setScalar(cw().r/22)}
  let tp,tl;if(picked){const f=focus();tp=new THREE.Vector3(f.x,150,f.y+150);tl=new THREE.Vector3(f.x,10,f.y-10)}else{tp=new THREE.Vector3(WW/2,1500,HH/2+1000);tl=new THREE.Vector3(WW/2,0,HH/2)}
  camP.lerp(tp,.12);camT.lerp(tl,.12);cam.position.set(camP.x,camP.y,camP.z);cam.lookAt(camT.x,camT.y,camT.z);LL.position.set(camT.x+300,500,camT.z+200);LL.target.position.set(camT.x,0,camT.z);LL.target.updateMatrixWorld();R3.render(scn,cam)}
@@ -614,11 +620,13 @@ function mkZone(){const seed=[...String(lobby)].reduce((a,c)=>a*31+c.charCodeAt(
 function zIn(x,y){if(zc<1)return false;const cx=Math.min(ZC-1,Math.max(0,(x/ZS)|0)),cy=Math.min(ZR-1,Math.max(0,(y/ZS)|0));return zRank[cx+cy*ZC]<zc}
 function zTick(t){let mz=zs0;all0().forEach(p=>{if(!p.me&&p.g===mapIdx&&p.zs&&p.zs<mz)mz=p.zs});zt0=performance.now()-(Date.now()-mz);const el=t-zt0-45000;zc=el<0?0:Math.min(ZN,Math.floor(el/25000)+1)}
 let bots=[],botCfg=null;const bop=[];
+// Endgame trails: connect the player to every surviving bot for 3 seconds, every 10 seconds, while 1–5 remain.
+let nextSurvivorPing=0,survivorPingUntil=0,survivorPingIds=[];const survivorPingMarks={};
 const BOTL=[{n:'Bot Lobby – Easy',c:7,d:.6,t:'7 bots · slow and gentle'},{n:'Bot Lobby – Medium',c:20,d:1,t:'20 bots · a fair fight'},{n:'Bot Lobby – Hard',c:45,d:1.5,t:'45 bots · fast and aggressive'}];
 // Difficulty buttons are present in the HTML so they remain visible even if optional UI scripts fail.
 function chooseBotMode(i){if(!Number.isInteger(i)||!BOTL[i])return;botCfg=BOTL[i];pubRoom=false;joinLobby('B'+nick)}
 document.querySelectorAll('#bots button[data-b]').forEach(b=>b.addEventListener('click',()=>chooseBotMode(Number(b.dataset.b))));
-function mkBots(){bots=[];bop.length=0;for(let n=0;n<botCfg.c;n++){const s=SPAWN[n%SPAWN.length];bots.push({id:'bot'+n,n:'Bot '+(n+1),k:(Math.random()*CH.length)|0,c:`hsl(${(n*47)%360} 80% 60%)`,x:s[0]+(Math.random()-.5)*100,y:s[1]+(Math.random()-.5)*100,sx:s[0],sy:s[1],hp:100,wi:-1,cd:0,tx:0,ty:0,tt:0,idle:0,idleX:s[0],idleY:s[1],lastAtk:0})}}
+function mkBots(){bots=[];bop.length=0;for(let n=0;n<botCfg.c;n++){const s=SPAWN[n%SPAWN.length];bots.push({id:'bot'+n,n:'Bot '+(n+1),k:(Math.random()*CH.length)|0,c:`hsl(${(n*47)%360} 80% 60%)`,x:s[0]+(Math.random()-.5)*100,y:s[1]+(Math.random()-.5)*100,sx:s[0],sy:s[1],hp:100,wi:-1,inv:[],cd:0,tx:0,ty:0,tt:0,idle:0,idleX:s[0],idleY:s[1],lastAtk:0})}}
 function damBot(id,d){const b=bots.find(q=>q.id===id);if(!b)return;b.hp-=d;if(b.hp<=0){bots=bots.filter(q=>q!==b);me.kills=(me.kills|0)+1;flash('Kill! Bot eliminated')}}
 function stepBot(b,tx,ty,sp,dt,m){const dx=tx-b.x,dy=ty-b.y,l=Math.hypot(dx,dy)||1,nx=b.x+dx/l*sp*dt,ny=b.y+dy/l*sp*dt;if(zIn(nx,ny)&&!zIn(b.x,b.y))return;if(!m.sol.some(s=>hit(nx,b.y,10,s))&&nx>10&&nx<WW-10)b.x=nx;if(!m.sol.some(s=>hit(b.x,ny,10,s))&&ny>10&&ny<HH-10)b.y=ny}
 // Bots that neither move nor attack for 30 seconds are eliminated.
@@ -649,12 +657,24 @@ function updBots(dt){
   if(picked&&me.hp>0){playerDist=Math.hypot(me.x-b.x,me.y-b.y);}
   bots.forEach(o=>{if(o!==b&&!o.dead){const d=Math.hypot(o.x-b.x,o.y-b.y);if(d<dist){dist=d;target=o}}});
   if(picked&&me.hp>0&&((cf.d>=1.4&&playerDist<1250)||(playerDist<dist))){target=me;dist=playerDist;}
-  // Look for a weapon when unarmed, unless an opponent is already close.
-  let weapon=-1,weaponDist=1e9;
-  if(b.wi<0){WEAP[mapIdx].forEach((c,k)=>{if(!bop[k]){const d=Math.hypot(c[0]-b.x,c[1]-b.y);if(d<weaponDist){weaponDist=d;weapon=k}}});}
-  if(weapon>=0&&weaponDist<2200&&(!target||dist>190)){
-   const c=WEAP[mapIdx][weapon];go(c[0],c[1],cf.d>=1.4?.82:1);
-   if(weaponDist<30){bop[weapon]=1;b.wi=weapon%CH[b.k].w.length;}
+  // Bots loot chests and dropped weapons. They keep up to three weapons,
+  // swap to a stronger option, and drop the weapon they replace into the world.
+  const weaponScore=(wi)=>{if(wi==null||wi<0)return 0;const q=CH[b.k].w[wi%CH[b.k].w.length];return q.d*Math.sqrt(q.r)/Math.max(.25,q.cd)};
+  let loot=null,lootDist=1e9,lootType='';
+  if(!target||dist>190){
+   WEAP[mapIdx].forEach((c,k)=>{if(!isOpen(k)){const d=Math.hypot(c[0]-b.x,c[1]-b.y);if(d<lootDist){lootDist=d;loot={x:c[0],y:c[1],k:k%CH[b.k].w.length,chest:k};lootType='chest'}}});
+   drops.forEach((d,j)=>{const wi=d.k%CH[b.k].w.length;if(weaponScore(wi)>weaponScore(b.wi)){const dd=Math.hypot(d.x-b.x,d.y-b.y);if(dd<lootDist){lootDist=dd;loot={x:d.x,y:d.y,k:wi,index:j};lootType='drop'}}});
+  }
+  if(loot&&lootDist<2200){
+   go(loot.x,loot.y,cf.d>=1.4?.82:1);
+   if(lootDist<30){
+    if(lootType==='chest'){opened[loot.chest]=true;sharedO[loot.chest]=1;}
+    else drops.splice(loot.index,1);
+    if(b.wi>=0&&b.wi!==loot.k)drops.push({x:b.x,y:b.y,k:b.wi,c:b.k});
+    if(!b.inv.includes(loot.k))b.inv.push(loot.k);
+    if(b.inv.length>3)b.inv.shift();
+    b.wi=loot.k;
+   }
    return;
   }
   if(target){
