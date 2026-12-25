@@ -232,7 +232,15 @@ $('blist').onclick=e=>{const b=e.target.closest('.map');if(b)joinLobby(+b.datase
 $('leave').onclick=()=>{lobby=null;botCfg=null;ready=false;startSent=false;chosenMap=null;spinAt=0;if(spinTimer)clearTimeout(spinTimer);$('tieOverlay').style.display='none';push();$('lobby').style.display='none';$('browser').style.display='block';renderBrowser()};
 $('chars').onclick=e=>{const b=e.target.closest('.ch');if(!b)return;me.k=+b.dataset.i;push();renderLobby()};
 $('maps').addEventListener('click',e=>{const target=e.target;const b=target&&target.closest?target.closest('button.map[data-i]'):null;if(!b||!$('maps').contains(b))return;const next=Number(b.getAttribute('data-i'));if(!Number.isInteger(next)||next<0||next>=MAPS.length)return;vote=next;push();renderLobby();});
-$('go').onclick=()=>{ready=!ready;push();renderLobby();check()};
+$('go').onclick=()=>{
+  if(botCfg){
+    // Offline matches start locally; they must not wait for online lobby presence.
+    ready=true;
+    start(vote);
+    return;
+  }
+  ready=!ready;push();renderLobby();check();
+};
 function check(){
   if(lobby===null||inGame||startSent)return;
   const list=all();
@@ -624,11 +632,32 @@ let bots=[],botCfg=null;const bop=[];
 let nextSurvivorPing=0,survivorPingUntil=0,survivorPingIds=[];const survivorPingMarks={};
 const BOTL=[{n:'Bot Lobby – Easy',c:7,d:.6,t:'7 bots · slow and gentle'},{n:'Bot Lobby – Medium',c:20,d:1,t:'20 bots · a fair fight'},{n:'Bot Lobby – Hard',c:45,d:1.5,t:'45 bots · fast and aggressive'}];
 // Difficulty buttons are present in the HTML so they remain visible even if optional UI scripts fail.
-function chooseBotMode(i){if(!Number.isInteger(i)||!BOTL[i])return;botCfg=BOTL[i];pubRoom=false;joinLobby('B'+nick)}
+function chooseBotMode(i){
+ if(!Number.isInteger(i)||!BOTL[i])return;
+ botCfg=BOTL[i];pubRoom=false;
+ // Enter the local character/map setup without opening an online room.
+ joinLobby('B'+nick);
+}
 document.querySelectorAll('#bots button[data-b]').forEach(b=>b.addEventListener('click',()=>chooseBotMode(Number(b.dataset.b))));
-function mkBots(){bots=[];bop.length=0;for(let n=0;n<botCfg.c;n++){const s=SPAWN[n%SPAWN.length];bots.push({id:'bot'+n,n:'Bot '+(n+1),k:(Math.random()*CH.length)|0,c:`hsl(${(n*47)%360} 80% 60%)`,x:s[0]+(Math.random()-.5)*100,y:s[1]+(Math.random()-.5)*100,sx:s[0],sy:s[1],hp:100,wi:-1,inv:[],cd:0,tx:0,ty:0,tt:0,idle:0,idleX:s[0],idleY:s[1],lastAtk:0})}}
+function botActionDelay(){return [10000,20000,25000][Math.floor(Math.random()*3)]}
+function assignBotBehaviours(){const roles=['flee','loot','bot','player'];const bag=[];while(bag.length<bots.length){const cycle=roles.slice().sort(()=>Math.random()-.5);bag.push(...cycle)}const now=performance.now();bots.forEach((b,i)=>{b.role=bag[i];b.roleUntil=now+botActionDelay();b.tt=0})}
+function mkBots(){bots=[];bop.length=0;for(let n=0;n<botCfg.c;n++){const s=SPAWN[n%SPAWN.length];bots.push({id:'bot'+n,n:'Bot '+(n+1),k:(Math.random()*CH.length)|0,c:`hsl(${(n*47)%360} 80% 60%)`,x:s[0]+(Math.random()-.5)*100,y:s[1]+(Math.random()-.5)*100,sx:s[0],sy:s[1],hp:100,wi:-1,inv:[],cd:0,tx:0,ty:0,tt:0,idle:0,idleX:s[0],idleY:s[1],lastAtk:0})}assignBotBehaviours()}
 function damBot(id,d){const b=bots.find(q=>q.id===id);if(!b)return;b.hp-=d;if(b.hp<=0){bots=bots.filter(q=>q!==b);me.kills=(me.kills|0)+1;flash('Kill! Bot eliminated')}}
 function stepBot(b,tx,ty,sp,dt,m){const dx=tx-b.x,dy=ty-b.y,l=Math.hypot(dx,dy)||1,nx=b.x+dx/l*sp*dt,ny=b.y+dy/l*sp*dt;if(zIn(nx,ny)&&!zIn(b.x,b.y))return;if(!m.sol.some(s=>hit(nx,b.y,10,s))&&nx>10&&nx<WW-10)b.x=nx;if(!m.sol.some(s=>hit(b.x,ny,10,s))&&ny>10&&ny<HH-10)b.y=ny}
+// Route bots through the centre of a house doorway before moving to an indoor chest.
+function stepBotTo(b,tx,ty,sp,dt,m){
+ const house=(m.bl||[]).find(h=>tx>h[0]+10&&tx<h[0]+h[2]-10&&ty>h[1]+10&&ty<h[1]+h[3]-10);
+ if(house){
+  const [x,y,w,h]=house,doorX=x+w/2,doorOutside=y+h+24,doorInside=y+h-24;
+  const inside=b.x>x+12&&b.x<x+w-12&&b.y>y+12&&b.y<y+h-12;
+  if(!inside){
+   // First line up with the doorway; then cross the gap straight-on.
+   if(Math.abs(b.x-doorX)>7){stepBot(b,doorX,b.y,sp,dt,m);return;}
+   if(b.y>doorInside+3){stepBot(b,doorX,doorOutside,sp,dt,m);return;}
+  }
+ }
+ stepBot(b,tx,ty,sp,dt,m);
+}
 // Bots that neither move nor attack for 30 seconds are eliminated.
 function updBots(dt){
  const m=MAPS[mapIdx],cf=botCfg,sp=SP*(cf.d>=1.4?.68:.48+.34*cf.d),now=performance.now();
@@ -642,7 +671,7 @@ function updBots(dt){
   else b.idle=(b.idle||0)+dt;
   if(b.idle>=30){b.dead=1;flash(b.n+' eliminated for inactivity');return;}
   const w=b.wi<0?FISTS:CH[b.k].w[b.wi];
-  const go=(x,y,mul=1)=>stepBot(b,x,y,sp*mul,dt,m);
+  const go=(x,y,mul=1)=>stepBotTo(b,x,y,sp*mul,dt,m);
   // Escape the shrinking danger zone before fighting or collecting equipment.
   if(zIn(b.x,b.y)){
    b.hp-=20*dt;
@@ -652,31 +681,43 @@ function updBots(dt){
    if(best)go(best[0],best[1],cf.d>=1.4?.9:1.25);
    return;
   }
-  // Find nearby opponents. Hard bots deliberately pressure the human player.
-  let target=null,dist=1e9,playerDist=1e9;
-  if(picked&&me.hp>0){playerDist=Math.hypot(me.x-b.x,me.y-b.y);}
-  bots.forEach(o=>{if(o!==b&&!o.dead){const d=Math.hypot(o.x-b.x,o.y-b.y);if(d<dist){dist=d;target=o}}});
-  if(picked&&me.hp>0&&((cf.d>=1.4&&playerDist<1250)||(playerDist<dist))){target=me;dist=playerDist;}
-  // Bots loot chests and dropped weapons. They keep up to three weapons,
-  // swap to a stronger option, and drop the weapon they replace into the world.
+  // Each bot independently gets a new action after a random 10, 20, or 25 seconds.
+  if(!b.role||now>=(b.roleUntil||0)){
+   const roles=['flee','loot','bot','player'];
+   b.role=roles[Math.floor(Math.random()*roles.length)];
+   b.roleUntil=now+botActionDelay();
+   b.tt=0;
+  }
+  const role=b.role||'bot';
+  let nearestBot=null,nearestBotDist=1e9,playerDist=1e9;
+  bots.forEach(o=>{if(o!==b&&!o.dead){const d=Math.hypot(o.x-b.x,o.y-b.y);if(d<nearestBotDist){nearestBotDist=d;nearestBot=o}}});
+  if(picked&&me.hp>0)playerDist=Math.hypot(me.x-b.x,me.y-b.y);
+  // Fleeing bots move away from the closest opponent instead of engaging.
+  if(role==='flee'){
+   let threat=null,td=1e9;if(nearestBot&&nearestBotDist<td){threat=nearestBot;td=nearestBotDist}
+   if(picked&&me.hp>0&&playerDist<td){threat=me;td=playerDist}
+   if(threat){const dx=b.x-threat.x,dy=b.y-threat.y,l=Math.hypot(dx,dy)||1;go(b.x+dx/l*520,b.y+dy/l*520,1.12)}
+   else{b.tt=(b.tt||0)-dt;if(b.tt<=0){b.tt=2+Math.random()*3;b.tx=50+Math.random()*(WW-100);b.ty=50+Math.random()*(HH-100)}go(b.tx,b.ty,1)}
+   return;
+  }
+  // Chest-focused bots prioritise unopened chests and useful dropped weapons.
   const weaponScore=(wi)=>{if(wi==null||wi<0)return 0;const q=CH[b.k].w[wi%CH[b.k].w.length];return q.d*Math.sqrt(q.r)/Math.max(.25,q.cd)};
   let loot=null,lootDist=1e9,lootType='';
-  if(!target||dist>190){
+  if(role==='loot'){
+   WEAP[mapIdx].forEach((c,k)=>{if(!isOpen(k)){const d=Math.hypot(c[0]-b.x,c[1]-b.y);if(d<lootDist){lootDist=d;loot={x:c[0],y:c[1],k:k%CH[b.k].w.length,chest:k};lootType='chest'}}});
+   drops.forEach((d,j)=>{const wi=d.k%CH[b.k].w.length;if(weaponScore(wi)>weaponScore(b.wi)){const dd=Math.hypot(d.x-b.x,d.y-b.y);if(dd<lootDist){lootDist=dd;loot={x:d.x,y:d.y,k:wi,index:j};lootType='drop'}}});
+   if(loot&&lootDist<2600){go(loot.x,loot.y,1.05);if(lootDist<30){if(lootType==='chest'){opened[loot.chest]=true;sharedO[loot.chest]=1}else drops.splice(loot.index,1);if(b.wi>=0&&b.wi!==loot.k)drops.push({x:b.x,y:b.y,k:b.wi,c:b.k});if(!b.inv.includes(loot.k))b.inv.push(loot.k);if(b.inv.length>3)b.inv.shift();b.wi=loot.k;}return}
+  }
+  // Hunter roles deliberately choose different opponents.
+  let target=null,dist=1e9;
+  if(role==='player'){if(picked&&me.hp>0){target=me;dist=playerDist}else if(nearestBot){target=nearestBot;dist=nearestBotDist}}
+  else if(role==='bot'){if(nearestBot){target=nearestBot;dist=nearestBotDist}}
+  // Other roles can opportunistically collect equipment when no opponent is close.
+  if(role!=='loot'&&(!target||dist>190)){
    WEAP[mapIdx].forEach((c,k)=>{if(!isOpen(k)){const d=Math.hypot(c[0]-b.x,c[1]-b.y);if(d<lootDist){lootDist=d;loot={x:c[0],y:c[1],k:k%CH[b.k].w.length,chest:k};lootType='chest'}}});
    drops.forEach((d,j)=>{const wi=d.k%CH[b.k].w.length;if(weaponScore(wi)>weaponScore(b.wi)){const dd=Math.hypot(d.x-b.x,d.y-b.y);if(dd<lootDist){lootDist=dd;loot={x:d.x,y:d.y,k:wi,index:j};lootType='drop'}}});
   }
-  if(loot&&lootDist<2200){
-   go(loot.x,loot.y,cf.d>=1.4?.82:1);
-   if(lootDist<30){
-    if(lootType==='chest'){opened[loot.chest]=true;sharedO[loot.chest]=1;}
-    else drops.splice(loot.index,1);
-    if(b.wi>=0&&b.wi!==loot.k)drops.push({x:b.x,y:b.y,k:b.wi,c:b.k});
-    if(!b.inv.includes(loot.k))b.inv.push(loot.k);
-    if(b.inv.length>3)b.inv.shift();
-    b.wi=loot.k;
-   }
-   return;
-  }
+  if(loot&&lootDist<1500){go(loot.x,loot.y,cf.d>=1.4?.82:1);if(lootDist<30){if(lootType==='chest'){opened[loot.chest]=true;sharedO[loot.chest]=1}else drops.splice(loot.index,1);if(b.wi>=0&&b.wi!==loot.k)drops.push({x:b.x,y:b.y,k:b.wi,c:b.k});if(!b.inv.includes(loot.k))b.inv.push(loot.k);if(b.inv.length>3)b.inv.shift();b.wi=loot.k;}return}
   if(target){
    // Keep the weapon's effective range; close in decisively on harder settings.
    const preferred=w.r*(cf.d<.8?1.15:cf.d>=1.4?.78:1);
