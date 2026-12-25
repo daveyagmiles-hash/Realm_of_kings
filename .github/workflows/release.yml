@@ -1,0 +1,30 @@
+
+name: Realm Of Kings Scheduled Release
+
+on:
+  schedule:
+    - cron: '30 14 25 12 *'
+
+permissions:
+  contents: write
+
+jobs:
+  publish:
+    runs-on: ubuntu-latest
+    steps:
+      - name: Get repository files
+        uses: actions/checkout@v4
+
+      - name: Publish the update
+        run: |
+          if [ "$(date -u +%F)" != "2026-12-25" ]; then
+            echo "Not the release date. Nothing published."
+            exit 0
+          fi
+
+          cp scheduled-update.html index.html
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git add index.html
+          git commit -m "Release Realm Of Kings Beta update"
+          git push
