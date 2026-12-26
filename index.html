@@ -67,6 +67,16 @@ p{color:var(--mut);margin:4px 0 12px;font-size:14px}
 #bots .map:active{border-color:var(--acc);transform:scale(.99)}
 #account,#blist,#busy,#net,#net2,#lb{display:none!important}
 </style>
+
+<link rel="manifest" href="manifest.webmanifest">
+<meta name="theme-color" content="#2a1a6e">
+<meta name="mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-capable" content="yes">
+<meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+<meta name="apple-mobile-web-app-title" content="Realm Of Kings">
+<link rel="icon" href="icons/icon-192.png" type="image/png">
+<link rel="apple-touch-icon" href="icons/icon-192.png">
+
 </head>
 <body>
 <div id="app">
@@ -781,5 +791,12 @@ function draw2d(m){
 renderBrowser();
 requestAnimationFrame(loop);
 </script>
+
+<script>
+if ('serviceWorker' in navigator) {
+  window.addEventListener('load', () => { navigator.serviceWorker.register('./sw.js').catch(err => console.warn('Offline app setup:', err)); });
+}
+</script>
+
 </body>
 </html>
